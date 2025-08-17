@@ -44,12 +44,16 @@ build_image:
     DOCKER_HOST: tcp://docker:2375
     DOCKER_TLS_CERTDIR: ""
     DOCKER_BUILDKIT: "1"
-    IMAGE_TAG: ${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}
   script:
-    - docker build -t "$CI_REGISTRY_IMAGE:$IMAGE_TAG" -t "$CI_REGISTRY_IMAGE:latest" .
+    # compute tag safely; fall back to short SHA when not building a Git tag
+    - export TAG="${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}"
+    - echo "TAG=$TAG  CI_COMMIT_SHORT_SHA=$CI_COMMIT_SHORT_SHA  CI_COMMIT_TAG=$CI_COMMIT_TAG"
+    # build (no push here)
+    - docker build -t "$CI_REGISTRY_IMAGE:$TAG" -t "$CI_REGISTRY_IMAGE:latest" .
   rules:
     - if: $CI_COMMIT_BRANCH
       when: on_success
+
 
 # --- Push ---
 push_image:
@@ -63,12 +67,12 @@ push_image:
     DOCKER_HOST: tcp://docker:2375
     DOCKER_TLS_CERTDIR: ""
     DOCKER_BUILDKIT: "1"
-    IMAGE_TAG: ${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}
   script:
+    - export TAG="${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}"
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
-    # Rebuild so the image exists in THIS job's daemon
-    - docker build -t "$CI_REGISTRY_IMAGE:$IMAGE_TAG" -t "$CI_REGISTRY_IMAGE:latest" .
-    - docker push "$CI_REGISTRY_IMAGE:$IMAGE_TAG"
+    # rebuild so the image exists in THIS job's daemon
+    - docker build -t "$CI_REGISTRY_IMAGE:$TAG" -t "$CI_REGISTRY_IMAGE:latest" .
+    - docker push "$CI_REGISTRY_IMAGE:$TAG"
     - docker push "$CI_REGISTRY_IMAGE:latest"
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
@@ -76,6 +80,7 @@ push_image:
     - if: $CI_COMMIT_TAG
       when: on_success
     - when: never
+
 
 
 # --- Deploy (manual) ---
