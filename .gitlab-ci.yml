@@ -125,20 +125,36 @@ deploy_review:
   needs: ["push_image"]
   tags: ["deploy-vm"]
   variables:
-    # ADD THESE TWO so the shell runner talks to local Docker:
+    # talk to local Docker on the shell runner
     DOCKER_HOST: "unix:///var/run/docker.sock"
     DOCKER_TLS_CERTDIR: ""
-    # keep your existing ones:
     REGISTRY: docker.io
     IMAGE_NAME: $DOCKERHUB_USERNAME/$CI_PROJECT_NAME
     IMAGE_REF: $REGISTRY/$IMAGE_NAME
+    # If your compose file is not at repo root or not named docker-compose.yml,
+    # set this CI/CD var in GitLab (e.g. COMPOSE_FILE=infra/compose.yml).
+    COMPOSE_FILE: ${COMPOSE_FILE:-docker-compose.yml}
   script:
     - |
       set -eu
-      echo "DOCKER_HOST=${DOCKER_HOST:-<empty>}"   # sanity: should show unix:///var/run/docker.sock
-      docker info >/dev/null
+      cd "$CI_PROJECT_DIR"        # ensure we are at repo root
+      echo "PWD=$(pwd)"
+      ls -la | sed -n '1,200p'    # show files so we can see the compose file
 
-      if [ "$CI_COMMIT_BRANCH" = "main" ] && [ -z "${CI_COMMIT_TAG:-}" ]; then
+      # pick a compose file if COMPOSE_FILE wasn't provided
+      if [ ! -f "$COMPOSE_FILE" ]; then
+        for f in docker-compose.yml docker-compose.yaml compose.yml compose.yaml; do
+          if [ -f "$f" ]; then COMPOSE_FILE="$f"; break; fi
+        done
+      fi
+      if [ ! -f "$COMPOSE_FILE" ]; then
+        echo "ERROR: No compose file found. Commit one (docker-compose.yml/compose.yaml) at the repo root, or set CI var COMPOSE_FILE=path/to/file.yml"
+        exit 1
+      fi
+      echo "Using COMPOSE_FILE=$COMPOSE_FILE"
+
+      # compute image tag
+      if [ "${CI_COMMIT_BRANCH:-}" = "main" ] && [ -z "${CI_COMMIT_TAG:-}" ]; then
         DEPLOY_TAG="latest"
       else
         DEPLOY_TAG="${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}"
@@ -146,9 +162,10 @@ deploy_review:
       export APP_IMAGE="$IMAGE_REF:$DEPLOY_TAG"
       echo "Deploying APP_IMAGE=$APP_IMAGE"
 
+      # login & deploy
       echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin "$REGISTRY"
-      docker compose pull
-      docker compose up -d --remove-orphans
+      docker compose -f "$COMPOSE_FILE" pull
+      docker compose -f "$COMPOSE_FILE" up -d --remove-orphans
       docker system prune -f
   environment:
     name: review/$CI_COMMIT_REF_SLUG
@@ -156,6 +173,7 @@ deploy_review:
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
       when: manual
+
 
 
 # --- Optional: quick diagnostics job you can run anytime ---
