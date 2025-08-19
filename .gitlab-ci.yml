@@ -43,16 +43,36 @@ build_image:
     DOCKER_HOST: tcp://docker:2375
     DOCKER_TLS_CERTDIR: ""
     DOCKER_BUILDKIT: "1"
-    REGISTRY: docker.io
-    IMAGE_NAME: $DOCKERHUB_USERNAME/$CI_PROJECT_NAME
-    IMAGE_REF: $REGISTRY/$IMAGE_NAME
-    IMAGE_TAG: ${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}
   needs: ["test"]
   script:
-    - docker build -t "$IMAGE_REF:$IMAGE_TAG" .
+    - |
+      set -euo pipefail
+      REGISTRY="${REGISTRY:-docker.io}"
+
+      # Validate required CI vars without YAML weirdness
+      if [ -z "${DOCKERHUB_USERNAME:-}" ]; then
+        echo "ERROR: Set CI/CD variable DOCKERHUB_USERNAME"; exit 1
+      fi
+
+      IMAGE_NAME="${DOCKERHUB_USERNAME}/${CI_PROJECT_NAME}"
+      IMAGE_REF="${REGISTRY}/${IMAGE_NAME}"
+
+      if [ -n "${CI_COMMIT_TAG:-}" ]; then
+        TAG="$CI_COMMIT_TAG"
+      elif [ -n "${CI_COMMIT_SHORT_SHA:-}" ]; then
+        TAG="$CI_COMMIT_SHORT_SHA"
+      else
+        TAG="$(git rev-parse --short HEAD)"
+      fi
+
+      echo "Building ${IMAGE_REF}:${TAG}"
+      docker build -t "${IMAGE_REF}:${TAG}" .
   rules:
     - if: $CI_COMMIT_BRANCH
       when: on_success
+    - if: $CI_COMMIT_TAG
+      when: on_success
+
 
 # --- Push to Docker Hub ---
 push_image:
@@ -65,21 +85,39 @@ push_image:
     DOCKER_HOST: tcp://docker:2375
     DOCKER_TLS_CERTDIR: ""
     DOCKER_BUILDKIT: "1"
-    REGISTRY: docker.io
-    IMAGE_NAME: $DOCKERHUB_USERNAME/$CI_PROJECT_NAME
-    IMAGE_REF: $REGISTRY/$IMAGE_NAME
-    IMAGE_TAG: ${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}
   needs: ["build_image"]
   script:
-    - echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin "$REGISTRY"
-    # rebuild so the image exists in this job's daemon
-    - docker build -t "$IMAGE_REF:$IMAGE_TAG" .
-    - docker push "$IMAGE_REF:$IMAGE_TAG"
-    # Tag & push :latest only for branch main (non-tag builds)
     - |
-      if [ "$CI_COMMIT_BRANCH" = "main" ] && [ -z "$CI_COMMIT_TAG" ]; then
-        docker tag "$IMAGE_REF:$IMAGE_TAG" "$IMAGE_REF:latest"
-        docker push "$IMAGE_REF:latest"
+      set -euo pipefail
+      REGISTRY="${REGISTRY:-docker.io}"
+
+      # Validate required CI vars
+      for v in DOCKERHUB_USERNAME DOCKERHUB_TOKEN; do
+        if [ -z "${!v:-}" ]; then echo "ERROR: Set CI/CD variable $v"; exit 1; fi
+      done
+
+      IMAGE_NAME="${DOCKERHUB_USERNAME}/${CI_PROJECT_NAME}"
+      IMAGE_REF="${REGISTRY}/${IMAGE_NAME}"
+
+      if [ -n "${CI_COMMIT_TAG:-}" ]; then
+        TAG="$CI_COMMIT_TAG"
+      elif [ -n "${CI_COMMIT_SHORT_SHA:-}" ]; then
+        TAG="$CI_COMMIT_SHORT_SHA"
+      else
+        TAG="$(git rev-parse --short HEAD)"
+      fi
+
+      echo "Pushing ${IMAGE_REF}:${TAG}"
+      echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin "$REGISTRY"
+
+      # Rebuild to populate this job's daemon, then push
+      docker build -t "${IMAGE_REF}:${TAG}" .
+      docker push "${IMAGE_REF}:${TAG}"
+
+      # Push :latest only for main (non-tag)
+      if [ "${CI_COMMIT_BRANCH:-}" = "main" ] && [ -z "${CI_COMMIT_TAG:-}" ]; then
+        docker tag "${IMAGE_REF}:${TAG}" "${IMAGE_REF}:latest"
+        docker push "${IMAGE_REF}:latest"
       fi
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
@@ -87,6 +125,7 @@ push_image:
     - if: $CI_COMMIT_TAG
       when: on_success
     - when: never
+
 
 # --- Deploy on your self-hosted runner ---
 deploy_review:
