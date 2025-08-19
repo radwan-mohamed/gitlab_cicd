@@ -5,20 +5,59 @@
 Tiny Flask app with a counter (`/`) that wraps 0–9, a reset endpoint (`/reset`), and Prometheus metrics (`/metrics`).
 Comes with tests, Docker, and a Prometheus + Grafana stack for local monitoring.
 
+---
+## Project Overview
+
+**Final Project — Rad Counter** is a tiny Flask service with a rolling counter and Prometheus metrics, shipped with tests, Docker, and a ready-to-use monitoring stack (Prometheus + Grafana). The repo includes a full CI/CD flow and demonstrates **two runner types**:
+
+- **Docker-in-Docker (shared runner) — for build/push**
+  - Jobs: `build_image`, `push_image`
+  - Runs in `docker:…` with a `docker:dind` service
+  - Builds the app image and pushes it to **Docker Hub**
+  - Uses job-scoped `DOCKER_HOST=tcp://docker:2375` (not global) to avoid leaking into other stages
+
+- **Self-managed shell runner (VMware + Vagrant) — for deploy**
+  - Job: `deploy_review` (manual)
+  - Runs directly on a VM you control (provisioned via Vagrant + VMware)
+  - Talks to the **local** Docker socket (`DOCKER_HOST=unix:///var/run/docker.sock`)
+  - Pulls the image from Docker Hub and brings up the stack with  
+    `docker-compose.monitoring.yml` (App, Prometheus, Grafana)
+  - Tagged **`deploy-vm`** and marked **Protected** to run on protected branches like `main`
+
+**Pipeline:** `test → build → push → deploy`  
+- `test`: pytest + coverage (threshold 90%), publishes JUnit & coverage reports  
+- `build/push`: containerize and publish the image (`docker.io/$DOCKERHUB_USERNAME/$CI_PROJECT_NAME:<tag>`; `:latest` on `main`)  
+- `deploy`: pulls the published image (`APP_IMAGE`) and runs `docker compose` on the self-hosted runner
+
+**Environment URL:** set via `DEPLOY_HOST` CI variable (e.g., `http://$DEPLOY_HOST:5000`).  
+**Compose:** ensure `app` uses `image: ${APP_IMAGE}` so deploy pulls, not builds.  
+**Runner files:** see [`Gitlab_runner_selfmanged/`](Gitlab_runner_selfmanged/) → [`Vagrantfile`](Gitlab_runner_selfmanged/Vagrantfile), [`provision.sh`](Gitlab_runner_selfmanged/provision.sh).
+
+---
+
 ##  Project layout
 
 ```
 final_project/
 ├─ app/
-│  ├─ main.py              # Flask app (/, /reset, /metrics)
-│  └─ templates/
-│     └─ index.html
+│ ├─ main.py # Flask app (/, /reset, /metrics)
+│ └─ templates/
+│ └─ index.html
 ├─ tests/
-│  ├─ conftest.py
-│  └─ test_counter.py
+│ ├─ conftest.py
+│ └─ test_counter.py
+├─ GrafanaDashboard/  
+│ └─ (dashboard files)
+├─ prometheus/
+│ └─ prometheus.yml 
+├─ Gitlab_runner_selfmanged/ 
+│ ├─ Vagrantfile
+│ └─ provision.sh
+├─ docker-compose.monitoring.yml 
 ├─ Dockerfile
 ├─ requirements.txt
-└─ docker-compose.monitoring.yml   # Dev stack: app + Prometheus + Grafana
+├─ .gitlab-ci.yml 
+└─ README.md
 ```
 
 ##  Run (local)
