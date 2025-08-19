@@ -133,7 +133,7 @@ deploy_review:
     IMAGE_REF: $REGISTRY/$IMAGE_NAME
     # If your compose file is not at repo root or not named docker-compose.yml,
     # set this CI/CD var in GitLab (e.g. COMPOSE_FILE=infra/compose.yml).
-    COMPOSE_FILE: ${COMPOSE_FILE:-docker-compose.yml}
+    COMPOSE_FILE: ${COMPOSE_FILE:docker-compose.monitoring.yml}
   script:
     - |
       set -eu
