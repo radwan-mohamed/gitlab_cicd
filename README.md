@@ -89,7 +89,7 @@ test → build → push → deploy
 * **test**: runs `pytest` + coverage, uploads reports.
 * **build**: builds the Docker image.
 * **push**: pushes to GitLab Container Registry (only on `main` or when you create a Git tag).
-* **deploy**: manual placeholder (wire it to your server/K8s when ready).
+* **deploy**: manual placeholder (shell runner on your VM): pulls the image and runs docker compose using `docker-compose.monitoring.yml`.
 
 
 You don’t need to set any registry secrets manually — GitLab injects:
@@ -100,6 +100,68 @@ CI_REGISTRY_IMAGE
 CI_REGISTRY_USER
 CI_REGISTRY_PASSWORD
 ```
+### GitLab CI/CD variables (Project → Settings → CI/CD → Variables)
+
+Create these variables (mask/protect where sensible):
+
+| Key                  | Value / Notes                                     |
+| -------------------- | ------------------------------------------------- |
+| `DOCKERHUB_USERNAME` | Your Docker Hub username                          |
+| `DOCKERHUB_TOKEN`    | Docker Hub access token                           |
+| `DEPLOY_HOST`        | IP/DNS of your runner VM (e.g. `192.168.188.155`) |
+| `COMPOSE_FILE`       | `docker-compose.monitoring.yml`                   |
+
+
+---
+### Ensure the compose uses the pushed image
+---
+
+
+## Self-hosted GitLab Runner (VMware + Vagrant)
+
+Use a small Ubuntu VM that runs the **shell** executor and has Docker installed. The VM will execute the **deploy** job.
+
+In **GitLab → Settings → CI/CD → Runners**:
+
+* Find **deploy-runner**, edit and set:
+
+  * **Tags**: `deploy-vm`
+  * **Protected**: **ON** (so it can run on `main`)
+  * **Active**: **ON**
+  *  **Locked to current project**: **ON**
+
+---
+
+## How to deploy
+
+1. Push to **main** (or create a Git **tag**) → the pipeline runs: **test → build → push**.
+2. In the pipeline, click **Play** on **`deploy_review`**.
+3. Open:
+
+   * **App** → `http://<VM-IP>:5000`
+   * **Prometheus** → `http://<VM-IP>:9090`
+   * **Grafana** → `http://<VM-IP>:3000`
+
+> Set `DEPLOY_HOST` (CI/CD variable) to the VM IP so the GitLab **Environment URL** works.
+
+---
+
+## Gitlab\_runner\_selfmanged
+
+Folder structure:
+
+```
+Gitlab_runner_selfmanged/
+├─ Vagrantfile
+└─ provision.sh
+```
+
+## GitLab Runner (self-managed) files
+
+Folder: [Gitlab_runner_selfmanged/](Gitlab_runner_selfmanged/)
+
+- [`Vagrantfile`](Gitlab_runner_selfmanged/Vagrantfile)
+- [`provision.sh`](Gitlab_runner_selfmanged/provision.sh)
 
 
 
